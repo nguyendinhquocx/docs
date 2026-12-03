@@ -43,6 +43,14 @@ export function parseRoute(pathname: string, search: string): Route {
   const params = new URLSearchParams(search);
   const shareToken = params.get('share');
 
+  // `/?room=<id>` is the collab room surface loaded via full navigation
+  // (share join / durable room reopen). It is NOT the home screen even
+  // though the pathname is `/`; otherwise browser back into this entry
+  // would classify as home while the collab session was still mounted.
+  if (pathname === '/' && params.get('room')) {
+    return { kind: 'room', id: params.get('room') ?? '', shareToken, pathname, search };
+  }
+
   const docMatch = /^\/document\/([^/]+)$/.exec(pathname);
   if (docMatch) {
     const raw = decodeURIComponent(docMatch[1]);

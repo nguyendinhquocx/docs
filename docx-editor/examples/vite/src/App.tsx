@@ -90,6 +90,8 @@ function getInitialView(): 'home' | 'editor' {
   if (isLegacyForcedEditor()) return 'editor';
   // Route-driven. `/` and `/home` → home; `/document/*` → editor.
   if (window.location.pathname === '/' || window.location.pathname === '/home') {
+    // `/?room=<id>` boots the collab editor, not the home screen.
+    if (window.location.pathname === '/' && params.get('room')) return 'editor';
     return 'home';
   }
   return 'editor';
@@ -492,7 +494,11 @@ function AppShell({
     if (legacyForcedEditor) return;
     if (route.kind === 'home') {
       setView('home');
-    } else if (route.kind === 'document' || route.kind === 'document-draft') {
+    } else if (
+      route.kind === 'document' ||
+      route.kind === 'document-draft' ||
+      route.kind === 'room'
+    ) {
       setView('editor');
     }
   }, [route.kind, legacyForcedEditor]);
@@ -982,7 +988,10 @@ function AppShell({
           if (roomRes.ok) {
             const roomBody = (await roomRes.json()) as { roomId?: string | null };
             if (roomBody.roomId) {
-              window.location.assign(
+              // location.replace keeps the back stack clean: the
+              // pre-redirect /document/<id> entry becomes the room URL
+              // instead of stacking a third entry behind the editor.
+              window.location.replace(
                 `/?room=${encodeURIComponent(roomBody.roomId)}&file=${encodeURIComponent(fileId)}`
               );
               return;
@@ -999,7 +1008,11 @@ function AppShell({
         setFileEtag(opened.etag ?? null);
         setStatus('');
         setView('editor');
-        if (!legacyForcedEditor) navigate(`/document/${fileId}`);
+        // Replace: when reopening a bound file the room URL was rewritten
+        // onto this entry, and for a plain open this URL is already the
+        // current one — pushing would duplicate the history entry and
+        // make browser back land on the same document again.
+        if (!legacyForcedEditor) navigate(`/document/${fileId}`, { replace: true });
       } catch (err) {
         if (cancelled || seq !== documentLoadSeqRef.current) return;
         setStatus(
@@ -1787,7 +1800,11 @@ function AppShell({
   // (everyone shares one source of truth — the gateway). Rendered
   // by a child component so useCollab is always called when its
   // mounting condition is true.
-  if (collabParams && collabParams.kind !== 'docx') {
+  // Collab gate. `collabParams` is captured at boot from the room URL and
+  // never re-read, so without the view check the editor would stay pinned
+  // even after the route (and URL) moved to /home — logo click and browser
+  // back would change the address bar while the room stayed on screen.
+  if (collabParams && view !== 'home' && collabParams.kind !== 'docx') {
     return (
       <MarkdownCollabApp
         room={collabParams.room}
@@ -1800,7 +1817,7 @@ function AppShell({
     );
   }
 
-  if (collabParams) {
+  if (collabParams && view !== 'home') {
     return (
       <CollabApp
         editorRef={editorRef}
@@ -2086,7 +2103,9 @@ function AppShell({
           // The collab route is derived once at app boot; hard navigate
           // with non-secret IDs so it remounts into the room and fetches
           // a fresh in-memory owner token. No capability is in this URL.
-          window.location.assign(
+          // location.replace: the join replaces the editor entry instead
+          // of stacking, so back from the room skips to pre-editor.
+          window.location.replace(
             `/?room=${encodeURIComponent(roomId)}&file=${encodeURIComponent(fid)}`
           );
         }}
