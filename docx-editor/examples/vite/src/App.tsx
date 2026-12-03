@@ -1846,9 +1846,12 @@ function AppShell({
         onLogout={
           !isDesktop
             ? async () => {
-                await fetch('/auth/logout', { method: 'POST', credentials: 'include' }).catch(
-                  () => undefined
-                );
+                await fetch('/auth/logout', {
+                  method: 'POST',
+                  credentials: 'include',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({}),
+                }).catch(() => undefined);
                 window.location.assign('/');
               }
             : undefined

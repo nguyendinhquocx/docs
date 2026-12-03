@@ -73,6 +73,20 @@ function capabilityHeaders(token: string): Record<string, string> {
   };
 }
 
+/**
+ * POST headers for the bodyless capability API calls (seed/save lease,
+ * seed-done). An explicit JSON content-type keeps bodyless POSTs from
+ * being rejected with 415 when a proxy transport re-encodes the request
+ * as chunked (see fetchCollabToken). The server ignores the empty body.
+ */
+function capabilityPostHeaders(token: string): Record<string, string> {
+  return {
+    ...capabilityHeaders(token),
+    'Content-Type': 'application/json',
+  };
+}
+const EMPTY_JSON_BODY = JSON.stringify({});
+
 export class ShareApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -121,7 +135,11 @@ export async function fetchCollabToken(
   const res = await fetch(`${collabHttp}/files/${encodeURIComponent(fileId)}/collab-token`, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'Cache-Control': 'no-store' },
+    // Explicit JSON content-type: proxy transports (cloudflared h2→h1.1)
+    // can turn bodyless POSTs into chunked requests that servers reject
+    // with 415 when no content-type parser matches.
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+    body: JSON.stringify({}),
   });
   return (await unwrap(res)) as unknown as CollabTokenResult;
 }
@@ -155,7 +173,8 @@ export async function requestSeedLease(
 ): Promise<SeedLeaseResult> {
   const res = await fetch(`${collabHttp}/api/share/seed-lease`, {
     method: 'POST',
-    headers: capabilityHeaders(token),
+    headers: capabilityPostHeaders(token),
+    body: EMPTY_JSON_BODY,
   });
   return (await unwrap(res)) as unknown as SeedLeaseResult;
 }
@@ -173,7 +192,8 @@ export async function fetchSeedBytes(collabHttp: string, token: string): Promise
 export async function markSeedDone(collabHttp: string, token: string): Promise<void> {
   const res = await fetch(`${collabHttp}/api/share/seed-done`, {
     method: 'POST',
-    headers: capabilityHeaders(token),
+    headers: capabilityPostHeaders(token),
+    body: EMPTY_JSON_BODY,
   });
   await unwrap(res);
 }
@@ -185,7 +205,8 @@ export async function requestSaveLease(
 ): Promise<SaveLeaseResult> {
   const res = await fetch(`${collabHttp}/api/share/save-lease`, {
     method: 'POST',
-    headers: capabilityHeaders(token),
+    headers: capabilityPostHeaders(token),
+    body: EMPTY_JSON_BODY,
   });
   return (await unwrap(res)) as unknown as SaveLeaseResult;
 }

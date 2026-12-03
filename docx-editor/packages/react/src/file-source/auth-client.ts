@@ -151,6 +151,10 @@ export class AuthClient {
     await this.fetchImpl(this.baseUrl + '/auth/logout', {
       method: 'POST',
       credentials: 'include',
+      // Explicit JSON content-type: bodyless POSTs can be re-encoded as
+      // chunked by proxy transports and rejected with 415 (see collab-session).
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
     });
   }
 

@@ -47,8 +47,12 @@ WORKDIR /app/collab
 
 # Prod deps first for layer caching. tsx lives in dependencies, so the
 # `node --import tsx src/index.ts` start script resolves without dev deps.
-COPY collab/package.json ./
-RUN npm install --omit=dev
+# Install from the committed lockfile: plain `npm install` resolves fresh
+# latest deps per build and silently changes runtime behaviour between
+# images built from identical source (fastify 5.8.5→5.12.8 changed
+# empty-body content-type parsing and broke bodyless POSTs in prod).
+COPY collab/package.json collab/package-lock.json ./
+RUN npm ci --omit=dev
 
 COPY collab/ ./
 
