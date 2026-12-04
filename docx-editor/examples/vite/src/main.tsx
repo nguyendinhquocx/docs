@@ -6,6 +6,13 @@
 // `window.__deskApp__` before any other module reads it.
 import './desk-bridge-bootstrap';
 
+// Kaneo embed beacon (SPEC-2026-12-04 Revision 1 T-r3): installed before the
+// app renders so a hello from the Kaneo workspace shell is answered as early
+// as possible. Inert when the SPA is not framed; silent until a verified
+// Kaneo hello arrives, so guest/share pages embedded elsewhere stay quiet.
+import { initKaneoEmbedBeacon } from './kaneo-embed-beacon';
+initKaneoEmbedBeacon();
+
 import './styles.css';
 import React from 'react';
 import { createRoot } from 'react-dom/client';

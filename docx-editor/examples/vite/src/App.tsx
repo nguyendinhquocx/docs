@@ -54,6 +54,12 @@ import { loadTemplate } from './templates/loader';
 import type { TemplateEntry } from './templates/manifest';
 import { localeBundle, type AppLocale } from './locales';
 import { navigate, useRoute } from './router';
+import {
+  beaconKaneoFileNotFound,
+  beaconKaneoRoute,
+  beaconKaneoUnknown,
+  reportKaneoParsedRoute,
+} from './kaneo-embed-beacon';
 
 /**
  * Initial view derivation. Two signals matter:
@@ -490,6 +496,10 @@ function AppShell({
   // override (pin to editor) so the existing test fleet keeps working.
   const route = useRoute();
   const legacyForcedEditor = useMemo(() => isLegacyForcedEditor(), []);
+  // Full route identity (review B1): kind alone misses /document/A →
+  // /document/B switches, which keep the same kind and would leave the
+  // persisted restore URL pointing at the old document.
+  const routeIdentity = JSON.stringify(route);
   useEffect(() => {
     if (legacyForcedEditor) return;
     if (route.kind === 'home') {
@@ -501,7 +511,11 @@ function AppShell({
     ) {
       setView('editor');
     }
-  }, [route.kind, legacyForcedEditor]);
+    // Only known, non-file routes are immediately restorable. Unknown paths
+    // and file-backed routes remain unknown until a successful open; only the
+    // file loader's actual HTTP 404 below may clear a saved restore target.
+    reportKaneoParsedRoute(route);
+  }, [routeIdentity, legacyForcedEditor]);
   const [currentDocument, setCurrentDocument] = useState<DocxDocument | null>(null);
   const [documentBuffer, setDocumentBuffer] = useState<ArrayBuffer | null>(null);
   // Desktop crash-recovery: holds the unsaved-changes snapshot the host found
@@ -977,6 +991,10 @@ function AppShell({
         setStatus(t('writerStatus.loading'));
         const opened = await fileSource.open(fileId);
         if (cancelled || seq !== documentLoadSeqRef.current) return;
+        // A successful personal-file read is the confirmation point: only now
+        // replace the previous Kaneo restore target (not when the URL merely
+        // parses, and not after unrelated room discovery/network work).
+        beaconKaneoRoute();
         // Existing shared files must reopen in their durable Y.Doc room;
         // otherwise this owner tab could create a divergent solo copy.
         const currentUrl = new URL(window.location.href);
@@ -1015,6 +1033,15 @@ function AppShell({
         if (!legacyForcedEditor) navigate(`/document/${fileId}`, { replace: true });
       } catch (err) {
         if (cancelled || seq !== documentLoadSeqRef.current) return;
+        // A deleted personal document is the only load failure that proves
+        // the restored URL is stale. Auth/network/server errors must leave
+        // the Kaneo restore target alone (Revision 1 owner scenario).
+        const status =
+          err && typeof err === 'object' && 'status' in err
+            ? Number((err as { status: unknown }).status)
+            : null;
+        if (status === 404) beaconKaneoFileNotFound(fileId);
+        else beaconKaneoUnknown();
         setStatus(
           t('app.statusErrorLoadingFile') + (err instanceof Error ? ` — ${err.message}` : '')
         );
