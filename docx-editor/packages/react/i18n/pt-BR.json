@@ -1815,7 +1815,11 @@
     "workspaceTitle": "Your documents",
     "rename": null,
     "myFilesError": null,
-    "myFilesLoading": null
+    "myFilesLoading": null,
+    "deleteFile": null,
+    "deleteFileConfirmBody": null,
+    "deleteFileConfirmTitle": null,
+    "myFilesDeleteError": null
   },
   "app": {
     "statusLoadingTemplate": "Carregando modelo…",

@@ -16,6 +16,11 @@ const translations = {
     'home.templateBlankDocument': 'Blank document',
     'home.templateBlankMarkdown': 'Blank Markdown',
     'home.myFiles': 'My files',
+    'home.deleteFile': 'Delete document',
+    'home.deleteFileConfirmTitle': 'Delete this document?',
+    'home.deleteFileConfirmBody': "“{name}” will be permanently deleted. This can't be undone.",
+    'common.cancel': 'Cancel',
+    'common.delete': 'Delete',
     'home.workspaceTitle': 'Your workspace',
     'home.myFilesHint': 'Stored on your server — survives refresh and restarts',
   },
@@ -29,8 +34,13 @@ const translations = {
     'home.myFilesHint': 'Lưu trên máy chủ riêng — vẫn còn sau khi tải lại hoặc khởi động lại',
   },
 };
-const translateForTest = (key: string) =>
-  translations[testLocale][key as keyof (typeof translations)['en']] ?? key;
+const translateForTest = (key: string, vars?: Record<string, string | number>) => {
+  let text = translations[testLocale][key as keyof (typeof translations)['en']] ?? key;
+  if (vars) {
+    text = text.replace(/\{(\w+)\}/g, (match, name) => (name in vars ? String(vars[name]) : match));
+  }
+  return text;
+};
 
 mock.module('@casualoffice/docs', () => ({
   useTranslation: () => ({ t: translateForTest }),
@@ -113,4 +123,113 @@ test('Vietnamese Home omits redundant intro/helper copy and keeps the requested 
   expect(
     view.queryByText('Lưu trên máy chủ riêng — vẫn còn sau khi tải lại hoặc khởi động lại')
   ).toBeNull();
+});
+
+test('personal file delete: confirm removes the file via the file source', async () => {
+  const deleted: string[] = [];
+  let listed = 0;
+  const fileSource = {
+    kind: 'personal',
+    label: 'fixture',
+    list: mock(async () => {
+      listed += 1;
+      return listed === 1 ? [{ id: 'f1', name: 'Thoi.docx', size: 1024 }] : [];
+    }),
+    delete: mock(async (id: string) => {
+      deleted.push(id);
+    }),
+  } as unknown as FileSource;
+  const view = render(
+    <Home
+      onNewDocument={() => {}}
+      onSelectTemplate={() => {}}
+      onOpenFile={() => {}}
+      personalFileSource={fileSource}
+    />
+  );
+  await act(async () => {
+    await Promise.resolve();
+  });
+
+  fireEvent.click(view.getByRole('button', { name: 'Delete document' }));
+  expect(view.getByRole('dialog')).toBeTruthy();
+  expect(view.getByTestId('home-delete-confirm')).toBeTruthy();
+
+  fireEvent.click(within(view.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+  await act(async () => {
+    await Promise.resolve();
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+
+  expect(deleted).toEqual(['f1']);
+  expect(view.queryByRole('dialog')).toBeNull();
+  expect(view.queryByTestId('personal-file-f1')).toBeNull();
+});
+
+test('personal file delete: cancel keeps the file', async () => {
+  const fileSource = {
+    kind: 'personal',
+    label: 'fixture',
+    list: async () => [{ id: 'f1', name: 'Thoi.docx', size: 1024 }],
+    delete: mock(async () => {
+      throw new Error('delete must not run after cancel');
+    }),
+  } as unknown as FileSource;
+  const view = render(
+    <Home
+      onNewDocument={() => {}}
+      onSelectTemplate={() => {}}
+      onOpenFile={() => {}}
+      personalFileSource={fileSource}
+    />
+  );
+  await act(async () => {
+    await Promise.resolve();
+  });
+
+  fireEvent.click(view.getByRole('button', { name: 'Delete document' }));
+  expect(view.getByRole('dialog')).toBeTruthy();
+
+  fireEvent.click(within(view.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+  await act(async () => {
+    await Promise.resolve();
+  });
+
+  expect(view.queryByRole('dialog')).toBeNull();
+  expect(view.getByTestId('personal-file-f1')).toBeTruthy();
+});
+
+test('personal file delete: Escape closes the dialog without deleting', async () => {
+  const fileSource = {
+    kind: 'personal',
+    label: 'fixture',
+    list: async () => [{ id: 'f1', name: 'Thoi.docx', size: 1024 }],
+    delete: mock(async () => {
+      throw new Error('delete must not run after Escape');
+    }),
+  } as unknown as FileSource;
+  const view = render(
+    <Home
+      onNewDocument={() => {}}
+      onSelectTemplate={() => {}}
+      onOpenFile={() => {}}
+      personalFileSource={fileSource}
+    />
+  );
+  await act(async () => {
+    await Promise.resolve();
+  });
+
+  fireEvent.click(view.getByRole('button', { name: 'Delete document' }));
+  expect(view.getByRole('dialog')).toBeTruthy();
+
+  fireEvent.keyDown(window.document, { key: 'Escape' });
+  await act(async () => {
+    await Promise.resolve();
+  });
+
+  expect(view.queryByRole('dialog')).toBeNull();
+  expect(view.getByTestId('personal-file-f1')).toBeTruthy();
 });

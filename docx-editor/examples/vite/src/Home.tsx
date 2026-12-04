@@ -403,6 +403,60 @@ const styles: Record<string, CSSProperties> = {
   },
 
   hiddenInput: { display: 'none' },
+  dialogOverlay: {
+    position: 'fixed',
+    inset: 0,
+    zIndex: 60,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+    background: 'rgba(17, 17, 17, 0.32)',
+  },
+  dialogCard: {
+    width: '100%',
+    maxWidth: 380,
+    background: COLORS.surfaceRaised,
+    border: `1px solid ${COLORS.border}`,
+    borderRadius: 16,
+    padding: '20px 20px 16px',
+    boxShadow: '0 12px 40px rgba(0, 0, 0, 0.18)',
+    boxSizing: 'border-box',
+  },
+  dialogTitle: {
+    margin: '0 0 8px',
+    fontSize: 16,
+    fontWeight: 600,
+    color: COLORS.ink,
+  },
+  dialogBody: {
+    margin: 0,
+    fontSize: 14,
+    lineHeight: 1.5,
+    color: COLORS.inkMuted,
+    overflowWrap: 'anywhere',
+  },
+  dialogActions: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 18 },
+  dialogCancelBtn: {
+    minHeight: 44,
+    border: `1px solid ${COLORS.border}`,
+    borderRadius: 10,
+    padding: '0 14px',
+    background: 'transparent',
+    color: COLORS.ink,
+    cursor: 'pointer',
+    font: 'inherit',
+  },
+  dialogDeleteBtn: {
+    minHeight: 44,
+    border: 0,
+    borderRadius: 10,
+    padding: '0 14px',
+    background: COLORS.brand,
+    color: COLORS.inkSolid,
+    cursor: 'pointer',
+    font: 'inherit',
+  },
 };
 
 /** Per-element overrides applied when `useIsMobile()` returns true.
@@ -839,6 +893,8 @@ export function Home({
   const [renamingFileId, setRenamingFileId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [busyFileId, setBusyFileId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<FileEntry | null>(null);
+  const [deleteErrorName, setDeleteErrorName] = useState<string | null>(null);
   const refreshPersonalFiles = useCallback(async () => {
     if (!personalFileSource) return;
     setLibraryLoading(true);
@@ -855,6 +911,17 @@ export function Home({
     void refreshPersonalFiles();
   }, [refreshPersonalFiles]);
 
+  // Delete confirmation: Escape is a first-class cancel path alongside the
+  // dialog buttons, so the dialog never traps keyboard users.
+  useEffect(() => {
+    if (!pendingDelete) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPendingDelete(null);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [pendingDelete]);
+
   const beginRename = (file: FileEntry) => {
     setRenamingFileId(file.id);
     setRenameDraft(file.name);
@@ -868,6 +935,28 @@ export function Home({
       setRenamingFileId(null);
     } catch {
       setLibraryError(true);
+    } finally {
+      setBusyFileId(null);
+    }
+  };
+  const beginDelete = (file: FileEntry) => {
+    setDeleteErrorName(null);
+    setPendingDelete(file);
+  };
+  const cancelDelete = () => {
+    setPendingDelete(null);
+  };
+  const confirmDelete = async () => {
+    if (!personalFileSource || !pendingDelete) return;
+    const target = pendingDelete;
+    setBusyFileId(target.id);
+    try {
+      await personalFileSource.delete(target.id);
+      await refreshPersonalFiles();
+      setPendingDelete(null);
+    } catch {
+      setDeleteErrorName(target.name);
+      setPendingDelete(null);
     } finally {
       setBusyFileId(null);
     }
@@ -1032,6 +1121,11 @@ export function Home({
               </button>
             </div>
           )}
+          {deleteErrorName && (
+            <div role="alert" style={{ color: COLORS.inkMuted, fontSize: 13, marginBottom: 8 }}>
+              {t('home.myFilesDeleteError', { name: deleteErrorName })}
+            </div>
+          )}
           {libraryLoading ? (
             <p style={{ fontSize: 13, color: COLORS.inkMuted, margin: 0 }} role="status">
               {t('home.myFilesLoading')}
@@ -1177,6 +1271,30 @@ export function Home({
                       >
                         <img
                           src="/icons/edit.svg"
+                          alt=""
+                          aria-hidden="true"
+                          width={18}
+                          height={18}
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={t('home.deleteFile')}
+                        title={t('home.deleteFile')}
+                        onClick={() => beginDelete(f)}
+                        disabled={busyFileId === f.id}
+                        data-testid={`personal-file-delete-${f.id}`}
+                        style={{
+                          width: 44,
+                          minHeight: 44,
+                          border: 0,
+                          borderRadius: 10,
+                          background: 'transparent',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <img
+                          src="/icons/trash.svg"
                           alt=""
                           aria-hidden="true"
                           width={18}
@@ -1370,6 +1488,44 @@ export function Home({
             </section>
           );
         })
+      )}
+
+      {pendingDelete && (
+        <div
+          style={styles.dialogOverlay}
+          role="presentation"
+          onClick={cancelDelete}
+          data-testid="home-delete-dialog-overlay"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="home-delete-dialog-title"
+            style={styles.dialogCard}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h3 id="home-delete-dialog-title" style={styles.dialogTitle}>
+              {t('home.deleteFileConfirmTitle')}
+            </h3>
+            <p style={styles.dialogBody}>
+              {t('home.deleteFileConfirmBody', { name: pendingDelete.name })}
+            </p>
+            <div style={styles.dialogActions}>
+              <button type="button" autoFocus onClick={cancelDelete} style={styles.dialogCancelBtn}>
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmDelete()}
+                disabled={busyFileId === pendingDelete.id}
+                style={styles.dialogDeleteBtn}
+                data-testid="home-delete-confirm"
+              >
+                {t('common.delete')}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       <input
