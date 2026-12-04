@@ -35,4 +35,5 @@ docx-editor/test-results/
 
 # Runtime data (production/staging fixture) and local compose override
 data/
+backups/
 docker-compose.override.yml
